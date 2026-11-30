@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maze</title>
+<style>
+  :root {
+    --bg: #10141f;
+    --panel: #1b2233;
+    --panel-edge: #2c3650;
+    --text: #e8ecf5;
+    --muted: #9aa6c0;
+    --accent: #4fc3f7;
+    --good: #66d17a;
+    --warn: #ffb74d;
+    --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 16px;
+  }
+  .wrap { width: 100%; max-width: 980px; }
+  h1 { margin: 0 0 4px; font-size: 2rem; letter-spacing: 2px; }
+  .subtitle { margin: 0 0 14px; color: var(--muted); }
+  .layout { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .game-col { flex: 1 1 600px; min-width: 0; }
+  .side-col { flex: 1 1 260px; }
+
+  .hud {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 8px;
+    padding: 8px 10px;
+    text-align: center;
+  }
+  .stat .label { font-size: .75rem; text-transform: uppercase; color: var(--muted); letter-spacing: 1px; }
+  .stat .value { font-size: 1.35rem; font-weight: 700; margin-top: 2px; }
+  .stat .value.low { color: var(--bad); }
+
+  .board {
+    position: relative;
+    border: 2px solid var(--panel-edge);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #0b0f18;
+  }
+  canvas { display: block; width: 100%; height: auto; }
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: rgba(8, 11, 18, .82);
+    text-align: center; padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0 0 8px; font-size: 2rem; }
+  .overlay p { margin: 4px 0; color: var(--muted); max-width: 420px; }
+  .overlay .big { font-size: 1.2rem; color: var(--text); }
+
+  .controls { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button {
+    font: inherit; font-weight: 700;
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: 1px solid var(--panel-edge);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    flex: 1 1 100px;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: #1e6f9a; border-color: #2a8cc0; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 1.05rem; color: var(--accent); }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 4px 0; line-height: 1.4; }
+  kbd {
+    background: #0b0f18; border: 1px solid var(--panel-edge);
+    border-radius: 4px; padding: 1px 6px; font-size: .85em;
+  }
+  .legend { list-style: none; padding: 0 !important; }
+  .legend li { display: flex; align-items: center; gap: 10px; }
+  .legend svg { flex: 0 0 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MAZE</h1>
+  <p class="subtitle">Collect all 8 coins before the clock runs out — and don't get caught.</p>
+
+  <div class="layout">
+    <div class="game-col">
+      <div class="hud">
+        <div class="stat"><div class="label">Score</div><div class="value" id="score">0</div></div>
+        <div class="stat"><div class="label">Coins</div><div class="value" id="coins">0 / 8</div></div>
+        <div class="stat"><div class="label">Lives</div><div class="value" id="lives">3</div></div>
+        <div class="stat"><div class="label">Time</div><div class="value" id="time">45.0</div></div>
+      </div>
+
+      <div class="board">
+        <canvas id="game" width="608" height="480" aria-label="Maze game board"></canvas>
+        <div class="overlay" id="overlay">
+          <h2 id="ovTitle">Ready?</h2>
+          <p class="big" id="ovMain">Press <b>Start</b> (or <kbd>Enter</kbd>) to begin.</p>
+          <p id="ovSub">Move with Arrow keys or W A S D.</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn" class="primary">Start</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="restartBtn">Restart</button>
+      </div>
+    </div>
+
+    <div class="side-col">
+      <div class="card">
+        <h3>How to Play</h3>
+        <ul>
+          <li>Move with <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>.</li>
+          <li>Collect all <b>8 coins</b> to win.</li>
+          <li>You have <b>3 lives</b> and <b>45 seconds</b>.</li>
+          <li>Touching an enemy costs 1 life and sends you back to the start (you blink for 1.5 s and can't be hit).</li>
+          <li><kbd>P</kbd> or <kbd>Esc</kbd> pauses, <kbd>Enter</kbd> starts, <kbd>R</kbd> restarts.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Legend</h3>
+        <ul class="legend">
+          <li><svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="#4fc3f7"/></svg> You (blue circle)</li>
+          <li><svg width="22" height="22" viewBox="0 0 22 22"><polygon points="11,2 20,11 11,20 2,11" fill="#ffd54f"/></svg> Coin (gold diamond)</li>
+          <li><svg width="22" height="22" viewBox="0 0 22 22"><polygon points="11,2 20,19 2,19" fill="#ff6b6b"/></svg> Chaser (red triangle)</li>
+          <li><svg width="22" height="22" viewBox="0 0 22 22"><rect x="3" y="3" width="16" height="16" rx="2" fill="#ffa040"/></svg> Patrol (orange square)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Scoring</h3>
+        <ul>
+          <li>+100 per coin</li>
+          <li>Win bonus: +20 per second left</li>
+          <li>Win bonus: +150 per life left</li>
+          <li>Best score: <b id="best">0</b></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Maze layout ('#' = wall, '.' = floor) ----------
+  const MAP = [
+    "###################",
+    "#.......#.........#",
+    "#.###.#.#.#####.#.#",
+    "#.#...#...#.....#.#",
+    "#.#.#####.#.###.#.#",
+    "#.....#.......#...#",
+    "###.#.#.#####.#.###",
+    "#...#...........#.#",
+    "#.#####.#####.###.#",
+    "#.....#...#.......#",
+    "#.###.###.#.#####.#",
+    "#.#.........#.....#",
+    "#.#.#######.#.###.#",
+    "#.................#",
+    "###################"
+  ];
+  const COLS = MAP[0].length, ROWS = MAP.length, TILE = 32;
+
+  // ---------- Settings ----------
+  const TOTAL_TIME = 45;
+  const START_LIVES = 3;
+  const PLAYER_STEP = 0.12;   // seconds per tile while a key is held
+  const CHASER_STEP = 0.34;   // chaser is slower than the player
+  const PATROL_STEP = 0.22;
+  const INVULN_TIME = 1.5;
+  const COIN_SPOTS = [[5,3],[17,3],[11,5],[7,7],[1,9],[9,9],[3,11],[15,11]];
+  const PLAYER_START = { x: 1, y: 1 };
+  const CHASER_START = { x: 17, y: 7 };
+  // Patrol walks back and forth along the bottom corridor (row 13).
+  const PATROL_ROUTE = [];
+  for (let x = 1; x <= 17; x++) PATROL_ROUTE.push({ x: x, y: 13 });
+
+  // ---------- DOM ----------
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const el = (id) => document.getElementById(id);
+  const scoreEl = el("score"), coinsEl = el("coins"), livesEl = el("lives"), timeEl = el("time"), bestEl = el("best");
+  const overlay = el("overlay"), ovTitle = el("ovTitle"), ovMain = el("ovMain"), ovSub = el("ovSub");
+  const startBtn = el("startBtn"), pauseBtn = el("pauseBtn"), restartBtn = el("restartBtn");
+
+  // ---------- State ----------
+  let state; // "ready" | "playing" | "paused" | "won" | "lost"
+  let player, chaser, patrol, coins, score, lives, timeLeft, invuln;
+  let playerTimer, chaserTimer, patrolTimer, lastTime, flashMsg, flashTimer;
+  const held = new Set();
+  let best = 0;
+  try { best = parseInt(localStorage.getItem("mazeBest") || "0", 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  const isWall = (x, y) => x < 0 || y < 0 || x >= COLS || y >= ROWS || MAP[y][x] === "#";
+
+  function resetPositions() {
+    player = { x: PLAYER_START.x, y: PLAYER_START.y, px: PLAYER_START.x, py: PLAYER_START.y };
+    chaser = { x: CHASER_START.x, y: CHASER_START.y, px: CHASER_START.x, py: CHASER_START.y };
+    patrol = { i: 0, dir: 1, x: PATROL_ROUTE[0].x, y: PATROL_ROUTE[0].y, px: PATROL_ROUTE[0].x, py: PATROL_ROUTE[0].y };
+    playerTimer = 0; chaserTimer = 0; patrolTimer = 0;
+  }
+
+  function newGame() {
+    coins = COIN_SPOTS.map(([x, y]) => ({ x: x, y: y, taken: false }));
+    score = 0; lives = START_LIVES; timeLeft = TOTAL_TIME; invuln = 0;
+    flashMsg = ""; flashTimer = 0;
+    resetPositions();
+    held.clear();
+  }
+
+  // ---------- Chaser AI: breadth-first search for the shortest path ----------
+  function nextStepToward(from, to) {
+    const key = (x, y) => y * COLS + x;
+    const prev = new Map();
+    const queue = [from];
+    prev.set(key(from.x, from.y), null);
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    while (queue.length) {
+      const c = queue.shift();
+      if (c.x === to.x && c.y === to.y) {
+        // walk back to the first step
+        let step = c;
+        while (true) {
+          const p = prev.get(key(step.x, step.y));
+          if (!p || (p.x === from.x && p.y === from.y)) return step;
+          step = p;
+        }
+      }
+      for (const [dx, dy] of dirs) {
+        const nx = c.x + dx, ny = c.y + dy;
+        if (!isWall(nx, ny) && !prev.has(key(nx, ny))) {
+          prev.set(key(nx, ny), c);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    }
+    return from;
+  }
+
+  // ---------- Input ----------
+  const KEYMAP = {
+    ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0],
+    w: [0,-1], s: [0,1], a: [-1,0], d: [1,0],
+    W: [0,-1], S: [0,1], A: [-1,0], D: [1,0]
+  };
+  let lastPressed = null;
+
+  window.addEventListener("keydown", (e) => {
+    if (KEYMAP[e.key]) {
+      e.preventDefault();
+      if (!held.has(e.key)) {
+        held.add(e.key);
+        lastPressed = e.key;
+        if (state === "playing") { tryMovePlayer(); playerTimer = 0; }
+      }
+      return;
+    }
+    if (e.key === "p" || e.key === "P" || e.key === "Escape") { togglePause(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (state === "ready") start(); else if (state === "paused") togglePause(); }
+    else if (e.key === "r" || e.key === "R") { restart(); }
+  });
+  window.addEventListener("keyup", (e) => {
+    held.delete(e.key);
+    if (lastPressed === e.key) lastPressed = held.size ? Array.from(held).pop() : null;
+  });
+  window.addEventListener("blur", () => { held.clear(); lastPressed = null; if (state === "playing") togglePause(); });
+
+  function currentDir() {
+    if (lastPressed && held.has(lastPressed)) return KEYMAP[lastPressed];
+    for (const k of held) if (KEYMAP[k]) return KEYMAP[k];
+    return null;
+  }
+
+  function tryMovePlayer() {
+    const d = currentDir();
+    if (!d) return;
+    const nx = player.x + d[0], ny = player.y + d[1];
+    if (isWall(nx, ny)) return;
+    player.px = player.x; player.py = player.y;
+    player.x = nx; player.y = ny;
+    collectCoin();
+    checkHit();
+  }
+
+  // ---------- Rules ----------
+  function collectCoin() {
+    for (const c of coins) {
+      if (!c.taken && c.x === player.x && c.y === player.y) {
+        c.taken = true;
+        score += 100;
+        flash("+100");
+        if (coins.every((k) => k.taken)) win();
+      }
+    }
+  }
+
+  function touching(npc) {
+    if (npc.x === player.x && npc.y === player.y) return true;
+    // swapped tiles in the same tick = passed through each other
+    return npc.px === player.x && npc.py === player.y && player.px === npc.x && player.py === npc.y;
+  }
+
+  function checkHit() {
+    if (state !== "playing" || invuln > 0) return;
+    if (touching(chaser) || touching(patrol)) {
+      lives--;
+      if (lives <= 0) { lives = 0; lose("You were caught with no lives left."); return; }
+      flash("Ouch! -1 life");
+      resetPositions();
+      invuln = INVULN_TIME;
+    }
+  }
+
+  function win() {
+    const timeBonus = Math.ceil(timeLeft) * 20;
+    const lifeBonus = lives * 150;
+    score += timeBonus + lifeBonus;
+    state = "won";
+    saveBest();
+    showOverlay("You Win! 🏆",
+      "Final score: <b>" + score + "</b>",
+      "Coins 800 + time bonus " + timeBonus + " + lives bonus " + lifeBonus + ". Press Restart to play again.");
+    updateButtons(); updateHud();
+  }
+
+  function lose(reason) {
+    state = "lost";
+    saveBest();
+    showOverlay("Game Over", reason + " Final score: <b>" + score + "</b>",
+      "Coins collected: " + coins.filter((c) => c.taken).length + " / 8. Press Restart to try again.");
+    updateButtons(); updateHud();
+  }
+
+  function saveBest() {
+    if (score > best) {
+      best = score;
+      bestEl.textContent = best;
+      try { localStorage.setItem("mazeBest", String(best)); } catch (e) {}
+    }
+  }
+
+  function flash(msg) { flashMsg = msg; flashTimer = 1; }
+
+  // ---------- Controls ----------
+  function start() {
+    if (state !== "ready") return;
+    state = "playing";
+    hideOverlay();
+    lastTime = performance.now();
+    updateButtons();
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      showOverlay("Paused", "Press <b>Resume</b>, <kbd>P</kbd> or <kbd>Enter</kbd> to continue.", "The timer is stopped.");
+    } else if (state === "paused") {
+      state = "playing";
+      hideOverlay();
+      lastTime = performance.now();
+    }
+    updateButtons();
+  }
+
+  function restart() {
+    newGame();
+    state = "ready";
+    showOverlay("Ready?", "Press <b>Start</b> (or <kbd>Enter</kbd>) to begin.", "Move with Arrow keys or W A S D.");
+    updateButtons(); updateHud();
+  }
+
+  function updateButtons() {
+    startBtn.disabled = state !== "ready";
+    pauseBtn.disabled = !(state === "playing" || state === "paused");
+    pauseBtn.textContent = state === "paused" ? "Resume" : "Pause";
+  }
+
+  function showOverlay(t, main, sub) {
+    ovTitle.innerHTML = t; ovMain.innerHTML = main; ovSub.innerHTML = sub;
+    overlay.classList.remove("hidden");
+  }
+  function hideOverlay() { overlay.classList.add("hidden"); }
+
+  startBtn.addEventListener("click", () => { start(); startBtn.blur(); });
+  pauseBtn.addEventListener("click", () => { togglePause(); pauseBtn.blur(); });
+  restartBtn.addEventListener("click", () => { restart(); restartBtn.blur(); });
+
+  // ---------- Update ----------
+  function update(dt) {
+    timeLeft -= dt;
+    if (timeLeft <= 0) { timeLeft = 0; lose("Time ran out!"); return; }
+    if (invuln > 0) invuln = Math.max(0, invuln - dt);
+    if (flashTimer > 0) flashTimer -= dt;
+
+    // player (held keys repeat)
+    if (currentDir()) {
+      playerTimer += dt;
+      if (playerTimer >= PLAYER_STEP) { playerTimer -= PLAYER_STEP; tryMovePlayer(); }
+    } else playerTimer = 0;
+    if (state !== "playing") return;
+
+    // chaser
+    chaserTimer += dt;
+    if (chaserTimer >= CHASER_STEP) {
+      chaserTimer -= CHASER_STEP;
+      const s = nextStepToward({ x: chaser.x, y: chaser.y }, { x: player.x, y: player.y });
+      chaser.px = chaser.x; chaser.py = chaser.y;
+      chaser.x = s.x; chaser.y = s.y;
+      checkHit();
+      if (state !== "playing") return;
+    }
+
+    // patrol
+    patrolTimer += dt;
+    if (patrolTimer >= PATROL_STEP) {
+      patrolTimer -= PATROL_STEP;
+      if (patrol.i + patrol.dir < 0 || patrol.i + patrol.dir >= PATROL_ROUTE.length) patrol.dir *= -1;
+      patrol.i += patrol.dir;
+      patrol.px = patrol.x; patrol.py = patrol.y;
+      patrol.x = PATROL_ROUTE[patrol.i].x; patrol.y = PATROL_ROUTE[patrol.i].y;
+      checkHit();
+    }
+  }
+
+  function updateHud() {
+    scoreEl.textContent = score;
+    coinsEl.textContent = coins.filter((c) => c.taken).length + " / 8";
+    livesEl.textContent = "♥".repeat(lives) + "♡".repeat(START_LIVES - lives);
+    timeEl.textContent = timeLeft.toFixed(1);
+    timeEl.classList.toggle("low", timeLeft <= 10);
+  }
+
+  // ---------- Draw ----------
+  function draw(now) {
+    ctx.fillStyle = "#0b0f18";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // walls & floor
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const px = x * TILE, py = y * TILE;
+        if (MAP[y][x] === "#") {
+          ctx.fillStyle = "#2b3a67";
+          ctx.fillRect(px, py, TILE, TILE);
+          ctx.fillStyle = "#3a4d85";
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        } else {
+          ctx.fillStyle = (x + y) % 2 ? "#111827" : "#131b2c";
+          ctx.fillRect(px, py, TILE, TILE);
+        }
+      }
+    }
+
+    // patrol path hint
+    ctx.strokeStyle = "rgba(255,160,64,.18)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(PATROL_ROUTE[0].x * TILE + TILE / 2, PATROL_ROUTE[0].y * TILE + TILE / 2);
+    const last = PATROL_ROUTE[PATROL_ROUTE.length - 1];
+    ctx.lineTo(last.x * TILE + TILE / 2, last.y * TILE + TILE / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // start pad
+    ctx.strokeStyle = "rgba(79,195,247,.35)";
+    ctx.strokeRect(PLAYER_START.x * TILE + 3, PLAYER_START.y * TILE + 3, TILE - 6, TILE - 6);
+
+    // coins (gold diamonds, gently pulsing)
+    const pulse = 1 + Math.sin(now / 200) * 0.08;
+    for (const c of coins) {
+      if (c.taken) continue;
+      const cx = c.x * TILE + TILE / 2, cy = c.y * TILE + TILE / 2, r = 9 * pulse;
+      ctx.fillStyle = "#ffd54f";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#fff3c4";
+      ctx.fillRect(cx - 2, cy - 2, 4, 4);
+    }
+
+    // patrol (orange square)
+    {
+      const px = patrol.x * TILE, py = patrol.y * TILE;
+      ctx.fillStyle = "#ffa040";
+      roundRect(px + 5, py + 5, TILE - 10, TILE - 10, 3); ctx.fill();
+      ctx.fillStyle = "#3a1d00";
+      ctx.fillRect(px + 10, py + 12, 4, 4); ctx.fillRect(px + 18, py + 12, 4, 4);
+      label("P", px + TILE / 2, py + 25, "#3a1d00");
+    }
+
+    // chaser (red triangle)
+    {
+      const cx = chaser.x * TILE + TILE / 2, cy = chaser.y * TILE + TILE / 2;
+      ctx.fillStyle = "#ff6b6b";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 12); ctx.lineTo(cx + 12, cy + 11); ctx.lineTo(cx - 12, cy + 11);
+      ctx.closePath(); ctx.fill();
+      label("C", cx, cy + 8, "#3b0000");
+    }
+
+    // player (blue circle; blinks while invulnerable)
+    if (!(invuln > 0 && Math.floor(now / 100) % 2 === 0)) {
+      const cx = player.x * TILE + TILE / 2, cy = player.y * TILE + TILE / 2;
+      ctx.fillStyle = "#4fc3f7";
+      ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#e1f5fe"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.stroke();
+      label("YOU", cx, cy + 3, "#05263a", 8);
+    }
+
+    // floating message
+    if (flashTimer > 0 && state === "playing") {
+      ctx.globalAlpha = Math.min(1, flashTimer * 2);
+      ctx.font = "bold 22px Segoe UI, Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = flashMsg.startsWith("+") ? "#ffd54f" : "#ff8a8a";
+      ctx.fillText(flashMsg, canvas.width / 2, 30);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function label(text, x, y, color, size) {
+    ctx.font = "bold " + (size || 10) + "px Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  // ---------- Main loop ----------
+  function loop(now) {
+    if (state === "playing") {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      update(dt);
+      updateHud();
+    }
+    draw(now);
+    requestAnimationFrame(loop);
+  }
+
+  restart();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
